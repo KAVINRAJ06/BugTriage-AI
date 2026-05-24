@@ -1,0 +1,19 @@
+.env
+backend/.env
+frontend/js/config.js
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Data
+*.db
+.triage/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/

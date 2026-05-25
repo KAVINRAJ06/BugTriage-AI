@@ -77,6 +77,24 @@ function renderTicketDetail(data) {
   document.getElementById("llm-out").innerHTML = renderLlmOutput(data.llm || {});
 }
 
+function showLinkedTicketError(message) {
+  document.getElementById("result-placeholder").hidden = true;
+  const panel = document.getElementById("result-panel");
+  panel.hidden = false;
+  document.getElementById("ticket-id").textContent = linkedTicketId || "Ticket";
+  document.getElementById("security-note").hidden = true;
+  document.getElementById("final-triage").innerHTML = `
+    <div class="summary-wide">
+      <span>Unable to open ticket</span>
+      <p>${escapeHtml(message)}</p>
+    </div>
+  `;
+  document.getElementById("heuristic-out").innerHTML =
+    '<p class="small text-secondary mb-0">No heuristic output available.</p>';
+  document.getElementById("llm-out").innerHTML =
+    '<p class="small text-secondary mb-0">No LLM output available.</p>';
+}
+
 function prefillReporterEmail() {
   const reporterEmail = document.querySelector('[name="reporter_email"]');
   if (reporterEmail && currentUser?.email) {
@@ -95,10 +113,14 @@ function prefillReporterEmail() {
     prefillReporterEmail();
     if (linkedTicketId) {
       document.getElementById("report-form").hidden = true;
-      const data = await api(`/report/${encodeURIComponent(linkedTicketId)}`);
-      renderTicketDetail(data);
+      try {
+        const data = await api(`/report/${encodeURIComponent(linkedTicketId)}`);
+        renderTicketDetail(data);
+      } catch (err) {
+        showLinkedTicketError(err.message);
+      }
     }
-  } catch {
+  } catch (err) {
     setToken(null);
     redirectToLoginWithNext();
   }

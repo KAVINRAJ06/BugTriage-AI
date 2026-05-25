@@ -50,17 +50,22 @@ def test_viewer_auth_otp_flow(monkeypatch):
         monkeypatch.setattr(auth_router, "generate_challenge_token", lambda: "challenge-token")
         monkeypatch.setattr(auth_router, "send_otp_email", fake_send_otp_email)
 
-        await auth_router.register(
+        registration = await auth_router.register(
             RegisterRequest(email="reporter@example.com", password="password123")
         )
+        assert registration.challenge_token == "challenge-token"
         user = await db.users.find_one({"email": "reporter@example.com"})
         assert user["role"] == UserRole.VIEWER.value
+        assert sent == [("reporter@example.com", "123456")]
 
         login = await auth_router.login(
             LoginRequest(email="reporter@example.com", password="password123")
         )
         assert login.challenge_token == "challenge-token"
-        assert sent == [("reporter@example.com", "123456")]
+        assert sent == [
+            ("reporter@example.com", "123456"),
+            ("reporter@example.com", "123456"),
+        ]
 
         token = await auth_router.verify_otp_endpoint(
             VerifyOtpRequest(challenge_token="challenge-token", otp="123456")

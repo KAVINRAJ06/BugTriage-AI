@@ -28,7 +28,7 @@ from app.core.security import (
 )
 from app.core.user import CurrentUser, user_from_doc
 from app.db.mongodb import get_db
-from app.services.email import send_otp_email
+from app.services.email import EmailDeliveryError, send_otp_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -63,7 +63,14 @@ async def _issue_viewer_otp(email: str) -> str:
         }
     )
 
-    await send_otp_email(email, otp)
+    try:
+        await send_otp_email(email, otp)
+    except EmailDeliveryError as exc:
+        await db.otp_challenges.delete_many({"challenge_token": challenge_token})
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not send OTP email. Check SMTP configuration and try again.",
+        ) from exc
     return challenge_token
 
 
@@ -75,7 +82,7 @@ def _ensure_public_register_allowed() -> None:
         )
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
+@router.post("/register", status_code=status.HTTP_201_CREATED, response_model=LoginResponse)
 async def register(body: RegisterRequest):
     db = get_db()
     email = body.email.lower()
@@ -99,7 +106,15 @@ async def register(body: RegisterRequest):
             "created_at": datetime.now(timezone.utc),
         }
     )
-    return {"message": "Registration successful", "role": UserRole.VIEWER.value}
+    try:
+        challenge_token = await _issue_viewer_otp(email)
+    except HTTPException:
+        await db.users.delete_many({"email": email, "role": UserRole.VIEWER.value})
+        raise
+    return LoginResponse(
+        challenge_token=challenge_token,
+        message="Registration successful. OTP sent to your email.",
+    )
 
 
 @router.post("/users", status_code=status.HTTP_201_CREATED)

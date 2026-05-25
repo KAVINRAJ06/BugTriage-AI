@@ -8,6 +8,10 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
+class EmailDeliveryError(RuntimeError):
+    pass
+
+
 async def send_email(to_email: str, subject: str, body: str) -> None:
     if settings.dev_log_otp and not settings.smtp_configured:
         logger.info("DEV EMAIL to=%s subject=%s\n%s", to_email, subject, body)
@@ -28,8 +32,8 @@ async def send_email(to_email: str, subject: str, body: str) -> None:
             password=settings.smtp_password or None,
             start_tls=True,
         )
-    except aiosmtplib.SMTPException:
-        if settings.dev_log_otp:
+    except aiosmtplib.SMTPException as exc:
+        if settings.dev_log_otp and not settings.smtp_configured:
             logger.exception(
                 "Email delivery failed; falling back to DEV EMAIL log for to=%s subject=%s\n%s",
                 to_email,
@@ -37,7 +41,8 @@ async def send_email(to_email: str, subject: str, body: str) -> None:
                 body,
             )
             return
-        raise
+        logger.exception("Email delivery failed for to=%s subject=%s", to_email, subject)
+        raise EmailDeliveryError("Email delivery failed") from exc
 
 
 async def send_otp_email(to_email: str, otp: str) -> None:

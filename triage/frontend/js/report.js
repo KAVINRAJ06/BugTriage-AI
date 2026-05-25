@@ -1,4 +1,5 @@
 let currentUser = null;
+const linkedTicketId = new URLSearchParams(location.search).get("ticket");
 
 function updateReportAuthUi() {
   const signout = document.getElementById("btn-signout");
@@ -33,40 +34,48 @@ document.getElementById("report-form")?.addEventListener("submit", async (e) => 
       body: JSON.stringify(body),
     });
 
-    document.getElementById("result-placeholder").hidden = true;
-    const panel = document.getElementById("result-panel");
-    panel.hidden = false;
-    document.getElementById("ticket-id").textContent = data.ticket_id;
-
-    const secNote = document.getElementById("security-note");
-    secNote.hidden = !data.security_flagged;
-
-    const ft = data.final_triage || {};
-    document.getElementById("final-triage").innerHTML = `
-      <div class="summary-metric">
-        <span>Severity</span>
-        <strong>${escapeHtml(ft.severity || "-")}</strong>
-      </div>
-      <div class="summary-metric">
-        <span>Component</span>
-        <strong>${escapeHtml(ft.component || "-")}</strong>
-      </div>
-      <div class="summary-wide">
-        <span>Summary</span>
-        <p>${escapeHtml(ft.summary || "-")}</p>
-      </div>
-      <div class="summary-wide">
-        <span>Routing</span>
-        <p>${escapeHtml(ft.routing_action || "-")}</p>
-      </div>
-    `;
-    document.getElementById("heuristic-out").innerHTML = renderHeuristicOutput(data.heuristic);
-    document.getElementById("llm-out").innerHTML = renderLlmOutput(data.llm);
+    renderTicketDetail(data);
   } catch (err) {
     errEl.textContent = err.message;
     errEl.hidden = false;
   }
 });
+
+function renderTicketDetail(data) {
+  document.getElementById("result-placeholder").hidden = true;
+  const panel = document.getElementById("result-panel");
+  panel.hidden = false;
+  document.getElementById("ticket-id").textContent = data.ticket_id;
+
+  const secNote = document.getElementById("security-note");
+  secNote.hidden = !(data.security_flagged || data.security?.security_flagged);
+
+  const ft = data.final_triage || {};
+  document.getElementById("final-triage").innerHTML = `
+    <div class="summary-metric">
+      <span>Status</span>
+      <strong>${escapeHtml(data.status || "-")}</strong>
+    </div>
+    <div class="summary-metric">
+      <span>Severity</span>
+      <strong>${escapeHtml(ft.severity || "-")}</strong>
+    </div>
+    <div class="summary-metric">
+      <span>Component</span>
+      <strong>${escapeHtml(ft.component || "-")}</strong>
+    </div>
+    <div class="summary-wide">
+      <span>Summary</span>
+      <p>${escapeHtml(ft.summary || "-")}</p>
+    </div>
+    <div class="summary-wide">
+      <span>Routing</span>
+      <p>${escapeHtml(ft.routing_action || "-")}</p>
+    </div>
+  `;
+  document.getElementById("heuristic-out").innerHTML = renderHeuristicOutput(data.heuristic || {});
+  document.getElementById("llm-out").innerHTML = renderLlmOutput(data.llm || {});
+}
 
 function prefillReporterEmail() {
   const reporterEmail = document.querySelector('[name="reporter_email"]');
@@ -82,15 +91,13 @@ function prefillReporterEmail() {
   }
   try {
     currentUser = await requireReportAuth();
-    if (isAdminRole(currentUser.role)) {
-      const dest = postLoginDestination(currentUser.role, consumeNextUrl());
-      if (!dest.startsWith("report.html")) {
-        window.location.href = dest;
-        return;
-      }
-    }
     updateReportAuthUi();
     prefillReporterEmail();
+    if (linkedTicketId) {
+      document.getElementById("report-form").hidden = true;
+      const data = await api(`/report/${encodeURIComponent(linkedTicketId)}`);
+      renderTicketDetail(data);
+    }
   } catch {
     setToken(null);
     redirectToLoginWithNext();

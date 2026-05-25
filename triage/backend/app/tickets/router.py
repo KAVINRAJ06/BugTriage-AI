@@ -86,12 +86,14 @@ async def _create_bug(
     body: BugCreateRequest,
     request: Request,
     background_tasks: BackgroundTasks,
+    reporter_email: str | None = None,
 ) -> BugCreateResponse:
     now = datetime.now(timezone.utc)
     ticket_id = await _next_ticket_id()
+    effective_reporter_email = (reporter_email or str(body.reporter_email)).lower()
 
     metadata = {
-        "reporter_email": body.reporter_email.lower(),
+        "reporter_email": effective_reporter_email,
         "client_ip": request.client.host if request.client else "",
         "user_agent": request.headers.get("user-agent", ""),
         "submitted_at": now.isoformat(),
@@ -110,7 +112,7 @@ async def _create_bug(
         "ticket_id": ticket_id,
         "title": body.title,
         "description": body.description,
-        "reporter_email": body.reporter_email.lower(),
+        "reporter_email": effective_reporter_email,
         "screenshot_urls": body.screenshot_urls,
         "status": "open",
         "assignee": None,
@@ -132,7 +134,7 @@ async def _create_bug(
 
     background_tasks.add_task(
         notify_ticket_created,
-        body.reporter_email,
+        effective_reporter_email,
         ticket_id,
         final.get("summary", ""),
         final.get("severity", "P3"),
@@ -164,9 +166,19 @@ async def create_report(
     body: BugCreateRequest,
     request: Request,
     background_tasks: BackgroundTasks,
-    _user: CurrentUser = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ):
-    return await _create_bug(body, request, background_tasks)
+    return await _create_bug(body, request, background_tasks, reporter_email=user.email)
+
+
+@public_router.get("/{ticket_id}", response_model=BugDetail)
+async def get_report_ticket(ticket_id: str, user: CurrentUser = Depends(get_current_user)):
+    doc = await get_db().tickets.find_one({"ticket_id": ticket_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    if not user.is_admin and doc["reporter_email"] != user.email:
+        raise HTTPException(status_code=403, detail="You can only view your own reports")
+    return _doc_to_detail(doc)
 
 
 @router.get("", response_model=PaginatedBugs)

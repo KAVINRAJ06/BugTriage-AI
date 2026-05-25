@@ -109,7 +109,13 @@ document.getElementById("register-form").addEventListener("submit", async (e) =>
       body: JSON.stringify({ email: fd.get("email"), password: fd.get("password") }),
     });
     document.querySelector('[data-tab="login"]')?.click();
-    showAuthError(`Account created (${data.role}). Sign in to continue.`, false);
+    if (data.challenge_token) {
+      challengeToken = data.challenge_token;
+      showOtpStep();
+      showAuthError(data.message || "Account created. OTP sent to your email.", false);
+      return;
+    }
+    showAuthError("Account created. Sign in to continue.", false);
   } catch (err) {
     showAuthError(err.message);
   }

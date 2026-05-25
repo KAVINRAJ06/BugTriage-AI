@@ -53,8 +53,6 @@ async def _issue_viewer_otp(email: str) -> tuple[str, str | None]:
     challenge_token = generate_challenge_token()
     expires_at = utc_now() + timedelta(minutes=settings.otp_expire_minutes)
 
-    await db.otp_challenges.delete_many({"user_email": email, "used": False})
-
     await db.otp_challenges.insert_one(
         {
             "challenge_token": challenge_token,
@@ -216,13 +214,25 @@ async def verify_otp_endpoint(body: VerifyOtpRequest):
         )
 
     if not verify_otp(body.otp, challenge["otp_hash"]):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid OTP",
+        matching_challenge = await db.otp_challenges.find_one(
+            {
+                "user_email": challenge["user_email"],
+                "otp_hash": hash_otp(body.otp),
+                "used": False,
+            }
         )
+        if (
+            not matching_challenge
+            or ensure_utc(matching_challenge["expires_at"]) < utc_now()
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid OTP. Use the newest code, or request a fresh one.",
+            )
+        challenge = matching_challenge
 
     await db.otp_challenges.update_one(
-        {"challenge_token": body.challenge_token},
+        {"challenge_token": challenge["challenge_token"]},
         {"$set": {"used": True}},
     )
 

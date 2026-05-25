@@ -18,12 +18,14 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     challenge_token: str
     message: str = "OTP sent to your email"
+    dev_otp: str | None = None
 
 
 class SignInResponse(BaseModel):
     flow: Literal["token", "otp"]
     access_token: str | None = None
     challenge_token: str | None = None
+    dev_otp: str | None = None
     message: str = ""
 
 

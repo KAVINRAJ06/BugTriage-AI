@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -31,6 +32,7 @@ from app.db.mongodb import get_db
 from app.services.email import EmailDeliveryError, send_otp_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 
 
 async def _user_for_credentials(email: str, password: str):
@@ -45,7 +47,7 @@ async def _user_for_credentials(email: str, password: str):
     return user_from_doc(user_doc)
 
 
-async def _issue_viewer_otp(email: str) -> str:
+async def _issue_viewer_otp(email: str) -> tuple[str, str | None]:
     db = get_db()
     otp = generate_otp()
     challenge_token = generate_challenge_token()
@@ -63,6 +65,9 @@ async def _issue_viewer_otp(email: str) -> str:
         }
     )
 
+    if settings.dev_log_otp:
+        logger.warning("DEV OTP for %s: %s", email, otp)
+
     try:
         await send_otp_email(email, otp)
     except EmailDeliveryError as exc:
@@ -71,7 +76,7 @@ async def _issue_viewer_otp(email: str) -> str:
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Could not send OTP email. Check SMTP configuration and try again.",
         ) from exc
-    return challenge_token
+    return challenge_token, otp if settings.dev_log_otp else None
 
 
 def _ensure_public_register_allowed() -> None:
@@ -107,12 +112,13 @@ async def register(body: RegisterRequest):
         }
     )
     try:
-        challenge_token = await _issue_viewer_otp(email)
+        challenge_token, dev_otp = await _issue_viewer_otp(email)
     except HTTPException:
         await db.users.delete_many({"email": email, "role": UserRole.VIEWER.value})
         raise
     return LoginResponse(
         challenge_token=challenge_token,
+        dev_otp=dev_otp,
         message="Registration successful. OTP sent to your email.",
     )
 
@@ -160,10 +166,11 @@ async def sign_in(body: LoginRequest):
             detail="This account cannot sign in",
         )
 
-    challenge_token = await _issue_viewer_otp(user.email)
+    challenge_token, dev_otp = await _issue_viewer_otp(user.email)
     return SignInResponse(
         flow="otp",
         challenge_token=challenge_token,
+        dev_otp=dev_otp,
         message="OTP sent to your email",
     )
 

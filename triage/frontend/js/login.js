@@ -62,6 +62,9 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
     if (data.flow === "otp" && data.challenge_token) {
       challengeToken = data.challenge_token;
       showOtpStep();
+      if (data.dev_otp) {
+        showAuthError(`Development OTP: ${data.dev_otp}`, false);
+      }
       return;
     }
     showAuthError("Unexpected sign-in response. Try again.");
@@ -112,7 +115,12 @@ document.getElementById("register-form").addEventListener("submit", async (e) =>
     if (data.challenge_token) {
       challengeToken = data.challenge_token;
       showOtpStep();
-      showAuthError(data.message || "Account created. OTP sent to your email.", false);
+      showAuthError(
+        data.dev_otp
+          ? `Account created. Development OTP: ${data.dev_otp}`
+          : data.message || "Account created. OTP sent to your email.",
+        false
+      );
       return;
     }
     showAuthError("Account created. Sign in to continue.", false);
